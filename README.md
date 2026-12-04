@@ -1,7 +1,8 @@
 # Algorithm_practice
-
-![프로필 카드](https://ps-cards.seheon.kr/solvedac/profile/sian056)
-
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://ps-cards.seheon.kr/solvedac/profile/sian056?color=light">
+  <img alt="solved.ac 프로필 카드" src="https://ps-cards.seheon.kr/solvedac/profile/sian056">
+</picture>
 
 ## Level 1
 
