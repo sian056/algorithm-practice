@@ -38,9 +38,10 @@
 
 ---
 ## LeetCode
-
-![LeetCode 카드](https://ps-cards.seheon.kr/leetcode/HANDLE)
-
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://ps-cards.seheon.kr/leetcode/sian056?color=light">
+  <img alt="solved.ac 프로필 카드" src="https://ps-cards.seheon.kr/leetcode/sian056">
+</picture>
 
 ---
 
