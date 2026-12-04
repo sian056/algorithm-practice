@@ -87,3 +87,19 @@ Cards by [ps-cards](https://github.com/seheon99/problem-solving-cards)
 |21-09-07|22|[문자열 내 마음대로 정렬하기]()||
 ||33|[숫자 문자열과 영단어]()||2021 카카오 채용연계형 인턴십|
 ||34|[신규 아이디 추천]()||2021 KAKAO BLIND RECRUITMENT|
+
+<!---LeetCode Topics Start-->
+# LeetCode Topics
+## Array
+|  |
+| ------- |
+| [0217-contains-duplicate](https://github.com/sian056/algorithm-practice/tree/master/0217-contains-duplicate) |
+## Hash Table
+|  |
+| ------- |
+| [0217-contains-duplicate](https://github.com/sian056/algorithm-practice/tree/master/0217-contains-duplicate) |
+## Sorting
+|  |
+| ------- |
+| [0217-contains-duplicate](https://github.com/sian056/algorithm-practice/tree/master/0217-contains-duplicate) |
+<!---LeetCode Topics End-->
