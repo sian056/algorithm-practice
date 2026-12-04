@@ -1,8 +1,52 @@
 # algorithm-practice
+## BaekJoon solved.ac
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="https://ps-cards.seheon.kr/solvedac/profile/sian056?color=light">
   <img alt="solved.ac 프로필 카드" src="https://ps-cards.seheon.kr/solvedac/profile/sian056">
 </picture>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://ps-cards.seheon.kr/solvedac/summary/sian056?color=light">
+  <img alt="solved.ac 프로필 카드" src="https://ps-cards.seheon.kr/solvedac/summary/sian056">
+</picture>
+
+### 레이팅 변화
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://ps-cards.seheon.kr/solvedac/rating/sian056?color=light">
+  <img alt="solved.ac 프로필 카드" src="https://ps-cards.seheon.kr/solvedac/rating/sian056">
+</picture>
+
+### 스트릭
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://ps-cards.seheon.kr/solvedac/streak/sian056?color=light">
+  <img alt="solved.ac 프로필 카드" src="https://ps-cards.seheon.kr/solvedac/streak/sian056">
+</picture>
+
+### 태그별 통계
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://ps-cards.seheon.kr/solvedac/tags/sian056?color=light">
+  <img alt="solved.ac 프로필 카드" src="https://ps-cards.seheon.kr/solvedac/tags/sian056">
+</picture>
+
+### 난이도 분포
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://ps-cards.seheon.kr/solvedac/problems/sian056?color=light">
+  <img alt="solved.ac 프로필 카드" src="https://ps-cards.seheon.kr/solvedac/problems/sian056">
+</picture>
+
+---
+## LeetCode
+
+![LeetCode 카드](https://ps-cards.seheon.kr/leetcode/HANDLE)
+
+
+---
+
+Cards by [ps-cards](https://github.com/seheon99/problem-solving-cards)
+
+---
 
 ## Level 1
 
