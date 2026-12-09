@@ -1,0 +1,43 @@
+name: Test Notion Connection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Test Notion API
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_PROBLEM_DS_ID: ${{ secrets.NOTION_PROBLEM_DS_ID }}
+          NOTION_DAILY_DS_ID: ${{ secrets.NOTION_DAILY_DS_ID }}
+
+        run: |
+          check_connection() {
+            status=$(curl -sS \
+              --max-time 30 \
+              -o /dev/null \
+              -w "%{http_code}" \
+              -X POST \
+              "https://api.notion.com/v1/data_sources/$2/query" \
+              -H "Authorization: Bearer $NOTION_TOKEN" \
+              -H "Notion-Version: 2026-03-11" \
+              -H "Content-Type: application/json" \
+              -d '{"page_size": 1}')
+
+            echo "$1: HTTP $status"
+
+            if [ "$status" != "200" ]; then
+              exit 1
+            fi
+          }
+
+          check_connection "Problem DB" "$NOTION_PROBLEM_DS_ID"
+          check_connection "Daily DB" "$NOTION_DAILY_DS_ID"
+
+          echo "All connection tests passed!"
