@@ -1,0 +1,57 @@
+
+name: Sync Algorithm Practice to Notion
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '백준/**'
+      - '프로그래머스/**'
+      - 'LeetCode/**'
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Test without modifying Notion'
+        type: boolean
+        default: true
+
+  schedule:
+    - cron: '15 14 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notion-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Sync to Notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_PROBLEM_DS_ID: ${{ secrets.NOTION_PROBLEM_DS_ID }}
+          NOTION_DAILY_DS_ID: ${{ secrets.NOTION_DAILY_DS_ID }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+
+        run: python scripts/sync_notion.py
