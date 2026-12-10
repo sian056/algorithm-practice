@@ -67,39 +67,3 @@ Cards by [ps-cards](https://github.com/seheon99/problem-solving-cards)
 ||64061|[크레인 인형뽑기 게임](https://github.com/sian056/algorithm-practice/tree/main/%ED%94%84%EB%A1%9C%EA%B7%B8%EB%9E%98%EB%A8%B8%EC%8A%A4/1/64061.%E2%80%85%ED%81%AC%EB%A0%88%EC%9D%B8%E2%80%85%EC%9D%B8%ED%98%95%EB%BD%91%EA%B8%B0%E2%80%85%EA%B2%8C%EC%9E%84)|lv.1|정답률 55%|
 |26-10-25|큐|
 |26-11-01|해시|
-
-## Level 2
-|No.|Title|File Name|Date|
-|:---:|:---|:---|:---:|
-
-
----
-
-## Level 1 (과거)
-
-|Date|No.|Title|레벨|문제 출처|
-|:---:|:---|:---|:---|:---:|
-|21-08-27|14|[이상한 문자 만들기]()|||
-|21-09-01|27|[실패율]()||2019 KAKAO BLIND RECRUITMENT|
-|21-09-03|28|[체육복]()||
-|21-09-06|31|[크레인 인형뽑기 게임]()||2019 카카오 개발자 겨울 인턴십|
-||32|[키패드 누르기]()||2020 카카오 인턴십|
-|21-09-07|22|[문자열 내 마음대로 정렬하기]()||
-||33|[숫자 문자열과 영단어]()||2021 카카오 채용연계형 인턴십|
-||34|[신규 아이디 추천]()||2021 KAKAO BLIND RECRUITMENT|
-
-<!---LeetCode Topics Start-->
-# LeetCode Topics
-## Array
-|  |
-| ------- |
-| [0217-contains-duplicate](https://github.com/sian056/algorithm-practice/tree/master/0217-contains-duplicate) |
-## Hash Table
-|  |
-| ------- |
-| [0217-contains-duplicate](https://github.com/sian056/algorithm-practice/tree/master/0217-contains-duplicate) |
-## Sorting
-|  |
-| ------- |
-| [0217-contains-duplicate](https://github.com/sian056/algorithm-practice/tree/master/0217-contains-duplicate) |
-<!---LeetCode Topics End-->
