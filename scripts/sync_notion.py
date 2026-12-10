@@ -6,7 +6,7 @@ import subprocess
 import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 import requests
@@ -152,14 +152,33 @@ def git(*args):
     )
 
 
+def readme_paths(ref):
+    platforms = {
+        "백준": "baekjoon",
+        "프로그래머스": "programmers",
+        "LeetCode": "leetcode",
+    }
+    paths = defaultdict(list)
+    for path in git("ls-tree", "-r", "--name-only", "-z", ref).split("\0"):
+        parts = path.split("/")
+        if len(parts) < 3 or parts[-1] != "README.md":
+            continue
+        platform = platforms.get(parts[0])
+        match = re.match(r"^(\d+)[.\-\s]+", parts[-2])
+        if platform and match:
+            paths[f"{platform}:{int(match.group(1))}"].append(path)
+    return paths
+
+
 def parse_history():
+    ref = "HEAD" if os.getenv("GITHUB_ACTIONS") == "true" else "main"
+    readmes = readme_paths(ref)
     history = git(
         "log",
         "--reverse",
         "--no-merges",
         "--format=%H%x09%aI%x09%s",
-        "main" if os.getenv("GITHUB_ACTIONS") != "true"
-        else "HEAD",
+        ref,
     )
 
     problems = {}
@@ -201,7 +220,7 @@ def parse_history():
                 continue
 
             problem = parse_problem(
-                path, message, solved_date, sha
+                path, message, solved_date
             )
 
             if not problem:
@@ -215,10 +234,19 @@ def parse_history():
             ):
                 problems[key] = problem
 
+    for key, problem in problems.items():
+        paths = readmes.get(key, [])
+        problem["github"] = None
+        if len(paths) == 1:
+            problem["github"] = f"{REPO_URL}/blob/main/{quote(paths[0])}"
+        else:
+            reason = "missing" if not paths else "ambiguous"
+            print(f"README.md {reason}: {key}")
+
     return list(problems.values())
 
 
-def parse_problem(path, message, solved_date, sha):
+def parse_problem(path, message, solved_date):
     parts = path.split("/")
 
     if len(parts) < 2:
@@ -281,7 +309,6 @@ def parse_problem(path, message, solved_date, sha):
         "difficulty": difficulty,
         "date": solved_date,
         "link": link,
-        "github": f"{REPO_URL}/commit/{sha}",
     }
 
 
@@ -382,8 +409,13 @@ def sync_problems(problems, existing):
                 updates["상태"] = {"status": {"name": "완료"}}
             if not read_property(page, "풀이일"):
                 updates["풀이일"] = date_value(problem["date"])
-            if not was_correct or not read_property(page, "GitHub 풀이"):
-                updates["GitHub 풀이"] = {"url": problem["github"]}
+            github = problem["github"]
+            current_github = read_property(page, "GitHub 풀이")
+            if github and (
+                not current_github
+                or current_github.startswith(f"{REPO_URL}/commit/")
+            ):
+                updates["GitHub 풀이"] = {"url": github}
 
             if updates:
                 print("UPDATE:", problem["id"])
@@ -400,8 +432,9 @@ def sync_problems(problems, existing):
             "결과": select("정답"),
             "상태": {"status": {"name": "완료"}},
             "문제 링크": {"url": problem["link"]},
-            "GitHub 풀이": {"url": problem["github"]},
         }
+        if problem["github"]:
+            properties["GitHub 풀이"] = {"url": problem["github"]}
 
         print("CREATE:", problem["id"])
 
