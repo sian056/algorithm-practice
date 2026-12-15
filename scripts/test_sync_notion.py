@@ -136,6 +136,56 @@ class SyncTests(unittest.TestCase):
                 })
 
 
+    def test_only_new_problem_reads_committed_solution(self):
+        path = "LeetCode/Medium/0049-group-anagrams/answer.cpp"
+        problem = dict(P, git_ref="HEAD", solution_paths=[path])
+        with patch.object(sync, "git", return_value="  // 풀이\n") as git:
+            _, create = self.run_sync([problem], [])
+            blocks = create.call_args.kwargs["children"]
+            self.assertEqual([b["type"] for b in blocks], ["heading_2", "code", "heading_2"])
+            self.assertEqual([b["heading_2"]["rich_text"][0]["text"]["content"]
+                              for b in (blocks[0], blocks[-1])], ["My Code", "Optimized Solution"])
+            self.assertEqual(blocks[1]["code"]["language"], "c++")
+            self.assertEqual(blocks[1]["code"]["rich_text"][0]["text"]["content"], "  // 풀이\n")
+            for rows, dry in (([page(pid=P["id"])], False),
+                              ([page(url=P["link"])], False), ([], True)):
+                self.run_sync([problem], rows, dry)[1].assert_not_called()
+            git.assert_called_once_with("show", f"HEAD:{path}")
+
+
+class SolutionBlockTests(unittest.TestCase):
+    def test_git_preserves_committed_line_endings(self):
+        with patch.object(sync.subprocess, "check_output", return_value=b"a\r\nb\n"):
+            self.assertEqual(sync.git("show", "main:a.py"), "a\r\nb\n")
+
+    def test_missing_or_ambiguous_solution_never_guesses(self):
+        with patch.object(sync, "git") as git:
+            for paths in ([], ["a.py", "b.js"]):
+                blocks = sync.solution_blocks(dict(P, solution_paths=paths))
+                self.assertEqual(blocks[1]["code"]["rich_text"], [])
+            git.assert_not_called()
+
+    def test_long_source_round_trips_across_blocks(self):
+        source = "😀" * 100001
+        codes = [b["code"] for b in sync.problem_blocks(source, "python")[1:-1]]
+        self.assertEqual([len(c["rich_text"]) for c in codes], [100, 1])
+        chunks = [t["text"]["content"] for c in codes for t in c["rich_text"]]
+        self.assertTrue(all(len(t.encode("utf-16-le")) <= 4000 for t in chunks))
+        self.assertEqual("".join(chunks), source)
+
+    def test_create_payload_and_size_fallback(self):
+        props = {"문제 ID": sync.rich_text(P["id"])}
+        with patch.object(sync, "notion") as api:
+            sync.create_page(sync.DAILY_DS, {})
+            self.assertNotIn("children", api.call_args.args[2])
+            for source in ("print(1)", "한" * 90000):
+                blocks = sync.problem_blocks(source, "python")
+                sync.create_page(sync.PROBLEM_DS, props, children=blocks)
+                self.assertEqual(api.call_args.args[:2], ("POST", "/pages"))
+                self.assertEqual(api.call_args.args[2]["children"],
+                                 blocks if source.isascii() else sync.problem_blocks())
+
+
 class ParsingAndClassificationTests(unittest.TestCase):
     def test_history_uses_unique_current_readme_and_first_kst_solve_date(self):
         readme = "백준/Gold/1000. A B/README.md"
@@ -149,14 +199,16 @@ class ParsingAndClassificationTests(unittest.TestCase):
             ("", None),
             (readme + "\0백준/Silver/1000. Other/README.md", None),
         ):
+            tree = "".join(f"100644 blob sha\t{path}\0"
+                           for path in [*paths.split("\0"), solution] if path)
             with self.subTest(paths=paths), patch.dict(os.environ, GITHUB_ACTIONS="true"), \
-                    patch.object(sync, "git", side_effect=[paths, history, solution, solution]):
+                    patch.object(sync, "git", side_effect=[tree, history, solution, solution]):
                 self.assertEqual(sync.parse_history(), [{
                     "id": "baekjoon:1000", "name": "A B", "platform": "Baekjoon",
                     "difficulty": "Gold", "date": "2026-12-09",
                     "link": "https://www.acmicpc.net/problem/1000",
                     "github": expected, "git_ref": "HEAD",
-                    "readme_path": readme if expected else None,
+                    "readme_path": readme if expected else None, "solution_paths": [solution],
                 }])
 
     def test_programmers_level_and_curated_types(self):

@@ -1,4 +1,5 @@
 
+import json
 import os
 import re
 import time
@@ -84,14 +85,20 @@ def query_all(data_source_id):
         cursor = data["next_cursor"]
 
 
-def create_page(data_source_id, properties):
-    return notion("POST", "/pages", {
+def create_page(data_source_id, properties, *, children=None):
+    payload = {
         "parent": {
             "type": "data_source_id",
             "data_source_id": data_source_id,
         },
         "properties": properties,
-    })
+    }
+    if children is not None:
+        payload["children"] = children
+        if len(json.dumps(payload)) > 500_000:
+            print("Solution exceeds Notion request limit:", properties["문제 ID"])
+            payload["children"] = problem_blocks()
+    return notion("POST", "/pages", payload)
 
 
 def update_page(page_id, properties):
@@ -145,29 +152,74 @@ def read_property(page, name):
 # 4. Git history parser
 
 def git(*args):
-    return subprocess.check_output(
-        ["git", *args],
-        text=True,
-        encoding="utf-8",
-    )
+    # Decode bytes directly so committed CRLF line endings survive.
+    return subprocess.check_output(["git", *args]).decode("utf-8")
 
 
-def readme_paths(ref):
+LANGUAGES = {
+    ".py": "python", ".java": "java", ".cpp": "c++",
+    ".c": "c", ".js": "javascript", ".sql": "sql",
+}
+
+
+def problem_paths(ref):
     platforms = {
         "백준": "baekjoon",
         "프로그래머스": "programmers",
         "LeetCode": "leetcode",
     }
-    paths = defaultdict(list)
-    for path in git("ls-tree", "-r", "--name-only", "-z", ref).split("\0"):
+    readmes = defaultdict(list)
+    solutions = defaultdict(list)
+    for entry in git("ls-tree", "-r", "-z", ref).split("\0"):
+        if not entry.startswith("100"):  # Only regular files, never symlinks.
+            continue
+        _, path = entry.split("\t", 1)
         parts = path.split("/")
-        if len(parts) < 3 or parts[-1] != "README.md":
+        if len(parts) < 3:
             continue
         platform = platforms.get(parts[0])
         match = re.match(r"^(\d+)[.\-\s]+", parts[-2])
         if platform and match:
-            paths[f"{platform}:{int(match.group(1))}"].append(path)
-    return paths
+            key = f"{platform}:{int(match.group(1))}"
+            if parts[-1] == "README.md":
+                readmes[key].append(path)
+            elif path.endswith(tuple(LANGUAGES)):
+                solutions[key].append(path)
+    return readmes, solutions
+
+
+def problem_blocks(source="", language="plain text"):
+    def text(value):
+        return {"type": "text", "text": {"content": value}}
+
+    def heading(label):
+        return {"object": "block", "type": "heading_2",
+                "heading_2": {"rich_text": [text(label)]}}
+
+    # 1,000 Unicode characters fit even when each takes two UTF-16 units.
+    parts = [text(source[i:i + 1000]) for i in range(0, len(source), 1000)]
+    blocks = [heading("My Code")]
+    for i in range(0, max(1, len(parts)), 100):
+        blocks.append({"object": "block", "type": "code",
+                       "code": {"language": language, "rich_text": parts[i:i + 100]}})
+    return blocks + [heading("Optimized Solution")]
+
+
+def solution_blocks(problem):
+    paths = problem.get("solution_paths", [])
+    if len(paths) != 1:
+        print("Expected one solution:", problem["id"], len(paths))
+        return problem_blocks()
+    path = paths[0]
+    try:
+        source = git("show", f'{problem["git_ref"]}:{path}')
+    except (subprocess.CalledProcessError, UnicodeError):
+        print("Unreadable solution:", path)
+        return problem_blocks()
+    if len(source) > 500_000 or "\0" in source:
+        print("Oversized or binary solution:", path)
+        return problem_blocks()
+    return problem_blocks(source, LANGUAGES["." + path.rsplit(".", 1)[1]])
 
 
 
@@ -376,7 +428,7 @@ def multi_select(values):
 
 def parse_history():
     ref = "HEAD" if os.getenv("GITHUB_ACTIONS") == "true" else "main"
-    readmes = readme_paths(ref)
+    readmes, solutions = problem_paths(ref)
     history = git(
         "log",
         "--reverse",
@@ -418,9 +470,7 @@ def parse_history():
         ).split("\0")
 
         for path in files:
-            if not path.endswith(
-                (".py", ".java", ".cpp", ".c", ".js", ".sql")
-            ):
+            if not path.endswith(tuple(LANGUAGES)):
                 continue
 
             problem = parse_problem(
@@ -440,6 +490,7 @@ def parse_history():
 
     for key, problem in problems.items():
         paths = readmes.get(key, [])
+        problem["solution_paths"] = solutions.get(key, [])
         problem["github"] = None
         problem["git_ref"] = ref
         problem["readme_path"] = paths[0] if len(paths) == 1 else None
@@ -655,7 +706,7 @@ def sync_problems(problems, existing):
         print("CREATE:", problem["id"])
 
         if not DRY_RUN:
-            create_page(PROBLEM_DS, properties)
+            create_page(PROBLEM_DS, properties, children=solution_blocks(problem))
 
 
 # 6. Daily calendar synchronization
