@@ -1,4 +1,3 @@
-import importlib.util
 import os
 from pathlib import Path
 import sys
@@ -6,16 +5,24 @@ import types
 import unittest
 from unittest.mock import Mock, patch
 
-script = Path(__file__).resolve().with_name("sync_notion.py")
 settings = dict(NOTION_TOKEN="fake", NOTION_PROBLEM_DS_ID="problems", NOTION_DAILY_DS_ID="daily")
-with patch.dict(os.environ, settings), patch.dict(sys.modules, requests=types.SimpleNamespace(Session=Mock(), post=Mock(side_effect=AssertionError("Unexpected HTTP request")))):
-    spec = importlib.util.spec_from_file_location("sync", script)
-    sync = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sync)
+http = types.SimpleNamespace(
+    Session=Mock(), post=Mock(side_effect=AssertionError("Unexpected HTTP request")),
+    RequestException=OSError,
+)
+http.Session.return_value.request.side_effect = AssertionError("Unexpected Notion request")
+scripts = str(Path(__file__).resolve().parents[1])
+with patch.object(sys, "path", [scripts, *sys.path]), patch.dict(os.environ, settings), \
+        patch.dict(sys.modules, requests=http):
+    import config
+    import sync_notion
+    from notion import blocks as notion_blocks, client
+    from parser import classification, git_parser
+    from sync import daily as daily_sync, problems as problem_sync
 
 P = dict(id="leetcode:49", platform="LeetCode", name="Group Anagrams", difficulty="Medium",
          date="2026-12-09", link="https://leetcode.com/problems/group-anagrams/",
-         github=f"{sync.REPO_URL}/blob/main/LeetCode/Medium/0049-group-anagrams/README.md")
+         github=f"{config.REPO_URL}/blob/main/LeetCode/Medium/0049-group-anagrams/README.md")
 
 def page(page_id="page", *, pid="", url="", result="오답", date=None, name=P["name"],
          platform="LeetCode", github=None, tags=()):
@@ -32,9 +39,21 @@ def page(page_id="page", *, pid="", url="", result="오답", date=None, name=P["
     return {"id": page_id, "properties": props}
 
 class SyncTests(unittest.TestCase):
+    def test_main_dry_run_only_queries_data_sources(self):
+        with patch.object(config, "DRY_RUN", True), \
+                patch.object(sync_notion, "parse_history", return_value=[P]), \
+                patch.object(client, "notion", return_value={"results": [], "has_more": False}) as api:
+            sync_notion.main()
+        self.assertEqual([call.args[:2] for call in api.call_args_list], [
+            ("POST", "/data_sources/problems/query"),
+            ("POST", "/data_sources/problems/query"),
+            ("POST", "/data_sources/daily/query"),
+        ])
+
+
     def run_sync(self, problems, rows, dry=False):
-        with patch.object(sync, "DRY_RUN", dry), patch.object(sync, "update_page") as update, patch.object(sync, "create_page") as create:
-            sync.sync_problems(problems, rows)
+        with patch.object(config, "DRY_RUN", dry), patch.object(problem_sync, "update_page") as update, patch.object(problem_sync, "create_page") as create:
+            problem_sync.sync_problems(problems, rows)
         return update, create
 
     def test_manual_row_by_url_keeps_metadata_and_existing_date(self):
@@ -42,14 +61,14 @@ class SyncTests(unittest.TestCase):
             url=P["link"].rstrip("/") + "?ref=x",
             date="2026-12-05",
             name="별칭",
-            github=f"{sync.REPO_URL}/commit/example",
+            github=f"{config.REPO_URL}/commit/example",
             tags=("수동 태그",),
         )
-        with patch.object(sync, "resolve_types") as classify:
+        with patch.object(problem_sync, "resolve_types") as classify:
             update, create = self.run_sync([P], [row])
         classify.assert_not_called()
         self.assertEqual(update.call_args.args[1], {
-            "문제 ID": sync.rich_text(P["id"]), "결과": sync.select("정답"),
+            "문제 ID": client.rich_text(P["id"]), "결과": client.select("정답"),
             "상태": {"status": {"name": "완료"}}, "GitHub 풀이": {"url": P["github"]},
         })
         create.assert_not_called()
@@ -57,11 +76,11 @@ class SyncTests(unittest.TestCase):
     def test_promotion_sets_first_date_and_daily_links(self):
         row = page(pid=P["id"])
         update, _ = self.run_sync([P], [row])
-        self.assertEqual(update.call_args.args[1]["풀이일"], sync.date_value(P["date"]))
+        self.assertEqual(update.call_args.args[1]["풀이일"], client.date_value(P["date"]))
         row["properties"]["결과"]["select"]["name"] = "정답"
         row["properties"]["풀이일"]["date"] = {"start": P["date"]}
-        with patch.object(sync, "DRY_RUN", False), patch.object(sync, "query_all", side_effect=[[row], []]), patch.object(sync, "create_page") as create:
-            sync.sync_daily()
+        with patch.object(config, "DRY_RUN", False), patch.object(daily_sync, "query_all", side_effect=[[row], []]), patch.object(daily_sync, "create_page") as create:
+            daily_sync.sync_daily()
         self.assertEqual(create.call_args.args[1]["풀이 문제"], {"relation": [{"id": "page"}]})
 
     def test_duplicate_ids_and_split_url_and_id(self):
@@ -88,7 +107,7 @@ class SyncTests(unittest.TestCase):
         update, create = self.run_sync([P], [])
         update.assert_not_called()
         data_source, props = create.call_args.args
-        self.assertEqual(data_source, sync.PROBLEM_DS)
+        self.assertEqual(data_source, config.PROBLEM_DS)
         self.assertEqual(props["플랫폼"], {"select": {"name": "LeetCode"}})
         self.assertEqual(props["난이도"], {"select": {"name": "Medium"}})
         self.assertEqual(props["GitHub 풀이"], {"url": P["github"]})
@@ -98,7 +117,7 @@ class SyncTests(unittest.TestCase):
 
     def test_missing_platform_is_filled_and_mismatched_platform_is_skipped(self):
         update, create = self.run_sync([P], [page(pid=P["id"], platform=None)])
-        self.assertEqual(update.call_args.args[1]["플랫폼"], sync.select("LeetCode"))
+        self.assertEqual(update.call_args.args[1]["플랫폼"], client.select("LeetCode"))
         create.assert_not_called()
         for write in self.run_sync([P], [page(pid=P["id"], platform="Baekjoon")]):
             write.assert_not_called()
@@ -120,11 +139,11 @@ class SyncTests(unittest.TestCase):
             "날짜": {"type": "date", "date": {"start": day}},
         }}
         for dry in (False, True):
-            with self.subTest(dry=dry), patch.object(sync, "DRY_RUN", dry), \
-                    patch.object(sync, "query_all", side_effect=[rows, [daily]]), \
-                    patch.object(sync, "update_page") as update, \
-                    patch.object(sync, "create_page") as create:
-                sync.sync_daily()
+            with self.subTest(dry=dry), patch.object(config, "DRY_RUN", dry), \
+                    patch.object(daily_sync, "query_all", side_effect=[rows, [daily]]), \
+                    patch.object(daily_sync, "update_page") as update, \
+                    patch.object(daily_sync, "create_page") as create:
+                daily_sync.sync_daily()
             create.assert_not_called()
             if dry:
                 update.assert_not_called()
@@ -139,7 +158,7 @@ class SyncTests(unittest.TestCase):
     def test_only_new_problem_reads_committed_solution(self):
         path = "LeetCode/Medium/0049-group-anagrams/answer.cpp"
         problem = dict(P, git_ref="HEAD", solution_paths=[path])
-        with patch.object(sync, "git", return_value="  // 풀이\n") as git:
+        with patch.object(git_parser, "git", return_value="  // 풀이\n") as git:
             _, create = self.run_sync([problem], [])
             blocks = create.call_args.kwargs["children"]
             self.assertEqual([b["type"] for b in blocks], ["heading_2", "code", "heading_2", "code"])
@@ -156,19 +175,19 @@ class SyncTests(unittest.TestCase):
 
 class SolutionBlockTests(unittest.TestCase):
     def test_git_preserves_committed_line_endings(self):
-        with patch.object(sync.subprocess, "check_output", return_value=b"a\r\nb\n"):
-            self.assertEqual(sync.git("show", "main:a.py"), "a\r\nb\n")
+        with patch.object(git_parser.subprocess, "check_output", return_value=b"a\r\nb\n"):
+            self.assertEqual(git_parser.git("show", "main:a.py"), "a\r\nb\n")
 
     def test_missing_or_ambiguous_solution_never_guesses(self):
-        with patch.object(sync, "git") as git:
+        with patch.object(git_parser, "git") as git:
             for paths in ([], ["a.py", "b.js"]):
-                blocks = sync.solution_blocks(dict(P, solution_paths=paths))
+                blocks = notion_blocks.problem_blocks(*git_parser.read_solution(dict(P, solution_paths=paths)))
                 self.assertEqual(blocks[1]["code"]["rich_text"], [])
             git.assert_not_called()
 
     def test_long_source_round_trips_across_blocks(self):
         source = "😀" * 100001
-        blocks = sync.problem_blocks(source, "python")
+        blocks = notion_blocks.problem_blocks(source, "python")
         self.assertEqual(blocks[-1]["code"], {"language": "python", "rich_text": []})
         codes = [b["code"] for b in blocks[1:-2]]
         self.assertEqual([len(c["rich_text"]) for c in codes], [100, 1])
@@ -177,16 +196,16 @@ class SolutionBlockTests(unittest.TestCase):
         self.assertEqual("".join(chunks), source)
 
     def test_create_payload_and_size_fallback(self):
-        props = {"문제 ID": sync.rich_text(P["id"])}
-        with patch.object(sync, "notion") as api:
-            sync.create_page(sync.DAILY_DS, {})
+        props = {"문제 ID": client.rich_text(P["id"])}
+        with patch.object(client, "notion") as api:
+            client.create_page(config.DAILY_DS, {})
             self.assertNotIn("children", api.call_args.args[2])
             for source in ("print(1)", "한" * 90000):
-                blocks = sync.problem_blocks(source, "python")
-                sync.create_page(sync.PROBLEM_DS, props, children=blocks)
+                blocks = notion_blocks.problem_blocks(source, "python")
+                client.create_page(config.PROBLEM_DS, props, children=blocks)
                 self.assertEqual(api.call_args.args[:2], ("POST", "/pages"))
                 self.assertEqual(api.call_args.args[2]["children"],
-                                 blocks if source.isascii() else sync.problem_blocks())
+                                 blocks if source.isascii() else notion_blocks.problem_blocks())
 
 
 class ParsingAndClassificationTests(unittest.TestCase):
@@ -198,15 +217,15 @@ class ParsingAndClassificationTests(unittest.TestCase):
             "second\t2026-12-10T16:00:00+00:00\t[Gold] Title: A B, Time: 2 ms, BaekjoonHub"
         )
         for paths, expected in (
-            (readme, f"{sync.REPO_URL}/blob/main/%EB%B0%B1%EC%A4%80/Gold/1000.%20A%20B/README.md"),
+            (readme, f"{config.REPO_URL}/blob/main/%EB%B0%B1%EC%A4%80/Gold/1000.%20A%20B/README.md"),
             ("", None),
             (readme + "\0백준/Silver/1000. Other/README.md", None),
         ):
             tree = "".join(f"100644 blob sha\t{path}\0"
                            for path in [*paths.split("\0"), solution] if path)
             with self.subTest(paths=paths), patch.dict(os.environ, GITHUB_ACTIONS="true"), \
-                    patch.object(sync, "git", side_effect=[tree, history, solution, solution]):
-                self.assertEqual(sync.parse_history(), [{
+                    patch.object(git_parser, "git", side_effect=[tree, history, solution, solution]):
+                self.assertEqual(git_parser.parse_history(), [{
                     "id": "baekjoon:1000", "name": "A B", "platform": "Baekjoon",
                     "difficulty": "Gold", "date": "2026-12-09",
                     "link": "https://www.acmicpc.net/problem/1000",
@@ -215,7 +234,7 @@ class ParsingAndClassificationTests(unittest.TestCase):
                 }])
 
     def test_programmers_level_and_curated_types(self):
-        problem = sync.parse_problem(
+        problem = git_parser.parse_problem(
             "프로그래머스/2/42586. 기능개발/solution.py",
             "[level 2] Title: 기능개발, Time: 1 ms, BaekjoonHub",
             P["date"],
@@ -223,19 +242,19 @@ class ParsingAndClassificationTests(unittest.TestCase):
         self.assertEqual(problem["platform"], "Programmers")
         self.assertEqual(problem["difficulty"], "Lv.2")
         self.assertEqual(problem["link"], "https://school.programmers.co.kr/learn/courses/30/lessons/42586")
-        self.assertEqual(sync.resolve_types(problem), ["큐", "구현"])
-        self.assertEqual(sync.resolve_types(dict(problem, id="programmers:999999")), [])
+        self.assertEqual(classification.resolve_types(problem), ["큐", "구현"])
+        self.assertEqual(classification.resolve_types(dict(problem, id="programmers:999999")), [])
 
     def test_standard_types_normalize_deduplicate_filter_and_limit_baekjoon_tags(self):
-        self.assertEqual(len(sync.ALLOWED_TYPES), 39)
+        self.assertEqual(len(classification.ALLOWED_TYPES), 39)
         problem = {"id": "baekjoon:1", "platform": "Baekjoon",
                    "readme_path": "README.md", "git_ref": "HEAD"}
         markdown = (
             "### 분류\n너비 우선 탐색, 미등록, BFS, 깊이 우선 탐색, 브루트포싱, 수학\n"
             "### 설명\n문자열"
         )
-        with patch.object(sync, "git", return_value=markdown) as git:
-            self.assertEqual(sync.resolve_types(problem), ["BFS", "DFS", "완전탐색"])
+        with patch.object(git_parser, "git", return_value=markdown) as git:
+            self.assertEqual(classification.resolve_types(problem), ["BFS", "DFS", "완전탐색"])
         git.assert_called_once_with("show", "HEAD:README.md")
 
     def test_leetcode_topic_metadata_is_mapped_to_standard_types(self):
@@ -244,8 +263,8 @@ class ParsingAndClassificationTests(unittest.TestCase):
         response.json.return_value = {"data": {"question": {"topicTags": [
             {"slug": "math"}, {"slug": "monotonic-stack"}, {"slug": "unknown"},
         ]}}}
-        with patch.object(sync.requests, "post", return_value=response) as post:
-            self.assertEqual(sync.resolve_types(problem), ["수학", "스택"])
+        with patch.object(classification.requests, "post", return_value=response) as post:
+            self.assertEqual(classification.resolve_types(problem), ["수학", "스택"])
         self.assertEqual(post.call_args.kwargs["json"]["variables"], {"titleSlug": "powx-n"})
         self.assertEqual(post.call_args.kwargs["headers"], {
             "Referer": "https://leetcode.com/problems/powx-n/",
