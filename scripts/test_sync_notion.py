@@ -142,10 +142,11 @@ class SyncTests(unittest.TestCase):
         with patch.object(sync, "git", return_value="  // 풀이\n") as git:
             _, create = self.run_sync([problem], [])
             blocks = create.call_args.kwargs["children"]
-            self.assertEqual([b["type"] for b in blocks], ["heading_2", "code", "heading_2"])
+            self.assertEqual([b["type"] for b in blocks], ["heading_2", "code", "heading_2", "code"])
             self.assertEqual([b["heading_2"]["rich_text"][0]["text"]["content"]
-                              for b in (blocks[0], blocks[-1])], ["My Code", "Optimized Solution"])
+                              for b in (blocks[0], blocks[-2])], ["My Code", "Optimized Solution"])
             self.assertEqual(blocks[1]["code"]["language"], "c++")
+            self.assertEqual(blocks[-1]["code"], {"language": "c++", "rich_text": []})
             self.assertEqual(blocks[1]["code"]["rich_text"][0]["text"]["content"], "  // 풀이\n")
             for rows, dry in (([page(pid=P["id"])], False),
                               ([page(url=P["link"])], False), ([], True)):
@@ -167,7 +168,9 @@ class SolutionBlockTests(unittest.TestCase):
 
     def test_long_source_round_trips_across_blocks(self):
         source = "😀" * 100001
-        codes = [b["code"] for b in sync.problem_blocks(source, "python")[1:-1]]
+        blocks = sync.problem_blocks(source, "python")
+        self.assertEqual(blocks[-1]["code"], {"language": "python", "rich_text": []})
+        codes = [b["code"] for b in blocks[1:-2]]
         self.assertEqual([len(c["rich_text"]) for c in codes], [100, 1])
         chunks = [t["text"]["content"] for c in codes for t in c["rich_text"]]
         self.assertTrue(all(len(t.encode("utf-16-le")) <= 4000 for t in chunks))
