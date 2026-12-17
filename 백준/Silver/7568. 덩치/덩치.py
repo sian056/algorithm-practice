@@ -7,7 +7,7 @@ for i in range(N):
     x, y = map(int, sys.stdin.readline().split())
     size.append([x, y])
 
-answer = []
+
 for i in range(N):
     curr = 0
     for j in range(N):
